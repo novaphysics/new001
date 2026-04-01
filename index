@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>버스 안의 관성력 시뮬레이션</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #222; color: white; font-family: sans-serif; }
+        #ui-container { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 8px; }
+        .slider-group { margin-bottom: 10px; }
+        label { display: inline-block; width: 120px; }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="ui-container">
+        <h3>버스 가속도 제어</h3>
+        <div class="slider-group">
+            <label for="accelSlider">버스 가속도 (a): </label>
+            <input type="range" id="accelSlider" min="-20" max="20" step="0.5" value="0">
+            <span id="accelValue">0</span> m/s²
+        </div>
+        <p style="font-size: 0.9em; color: #ccc;">양수: 앞으로 가속 / 음수: 급브레이크(감속)</p>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // 1. 기본 설정
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 0, 40);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enablePan = false;
+
+        // 2. 조명
+        const light = new THREE.DirectionalLight(0xffffff, 1);
+        light.position.set(10, 20, 10);
+        scene.add(light);
+        scene.add(new THREE.AmbientLight(0x666666));
+
+        // 3. 3D 객체 생성 (버스 천장, 줄, 손잡이)
+        const ceilingGeometry = new THREE.BoxGeometry(20, 1, 10);
+        const ceilingMaterial = new THREE.MeshPhongMaterial({ color: 0x888888 });
+        const ceiling = new THREE.Mesh(ceilingGeometry, ceilingMaterial);
+        ceiling.position.y = 10;
+        scene.add(ceiling);
+
+        const handleGeometry = new THREE.SphereGeometry(1.5, 32, 32);
+        const handleMaterial = new THREE.MeshPhongMaterial({ color: 0xffaa00 });
+        const handle = new THREE.Mesh(handleGeometry, handleMaterial);
+        scene.add(handle);
+
+        const stringMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
+        const stringGeometry = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0, 9.5, 0),
+            new THREE.Vector3(0, 0, 0)
+        ]);
+        const string = new THREE.Line(stringGeometry, stringMaterial);
+        scene.add(string);
+
+        // 4. 물리 변수
+        let theta = 0;        // 각도 (라디안)
+        let omega = 0;        // 각속도
+        const g = 9.8;        // 중력 가속도
+        const L = 15;         // 줄의 길이
+        const damping = 0.8;  // 감쇠 계수 (현실적인 움직임을 위해 추가)
+        const dt = 0.016;     // 시간 스텝
+
+        // UI 요소
+        const accelSlider = document.getElementById('accelSlider');
+        const accelValue = document.getElementById('accelValue');
+
+        // 5. 애니메이션 루프
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 버스 가속도 입력값 받아오기
+            const a = parseFloat(accelSlider.value);
+            accelValue.innerText = a.toFixed(1);
+
+            // 운동 방정식에 따른 각가속도(alpha) 계산
+            // alpha = -(g/L)*sin(theta) - (a/L)*cos(theta) - damping*omega
+            const alpha = -(g / L) * Math.sin(theta) - (a / L) * Math.cos(theta) - (damping * omega);
+
+            // 오일러 적분
+            omega += alpha * dt;
+            theta += omega * dt;
+
+            // 좌표 변환 및 위치 업데이트 (진동 중심이 x=0, y=9.5)
+            const pivotX = 0;
+            const pivotY = 9.5;
+            
+            const handleX = pivotX + L * Math.sin(theta);
+            const handleY = pivotY - L * Math.cos(theta);
+
+            handle.position.set(handleX, handleY, 0);
+
+            // 줄 위치 업데이트
+            const positions = string.geometry.attributes.position.array;
+            positions[3] = handleX;
+            positions[4] = handleY;
+            positions[5] = 0;
+            string.geometry.attributes.position.needsUpdate = true;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
